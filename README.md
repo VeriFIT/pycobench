@@ -9,6 +9,7 @@ Contents:
 - `src/compare_profiles.py`: Compares averages/medians/timeouts across one or more result CSVs
 - `src/pyco_merge.py`: Merges the result tables of repeated runs into one, keeping the minimum of every measurement
 - `src/pyco_manifest.py`: Records the engines, settings, input hashes, repository revisions and machine of a run as JSON
+- `src/pyco_plot.py`: Turns a result table into summary tables and scatter, cactus and box plots
 - `examples/ba-compl.yaml`: Example of a YAML file for configuring what to run
 - `examples/ba-all.input`: Example of a file with input benchmarks
 
@@ -29,6 +30,25 @@ When the benchmarks finish, you can process the results by
 ```
 cat OUTPUT_FILE | uv run src/pyco_proc.py --csv > OUTPUT_CSV
 ```
+
+and report them (tables and figures written to `OUTPUT_DIR`) by
+
+```
+uv run src/pyco_plot.py --timeout TIMEOUT --output-dir OUTPUT_DIR OUTPUT_CSV
+```
+
+Per metric (`--metric`, `runtime` by default) this writes `summary-<metric>` and
+`pairwise-<metric>` tables (`.md`, `.tex`, `.csv`), and `scatter-<metric>-*`,
+`cactus-<metric>` and `box-<metric>` figures (one box per engine over the
+instances it finished, labelled with how many it did not). Grouping the
+instances into families adds a `summary-<metric>-by-family` table (per family
+and engine: finished runs, failures, median, geometric mean and total of the
+metric), a `summary-by-family-<metric>` table (finished runs and PAR-2 score)
+and a `box-<metric>-by-family` figure. The families are either given by a
+`;`-delimited `.csv` with a `name` and a `family` column (`--families`) or
+captured from the instance name by the one group of a regular expression
+(`--family 'benchmarks/([^/]+)/'`); instances it does not match form the
+family `?`. See `uv run src/pyco_plot.py --help` for the other options.
 
 The configuration file maps each engine to the command used to run it. Settings
 shared by all engines can be given once in a reserved top-level `defaults`
