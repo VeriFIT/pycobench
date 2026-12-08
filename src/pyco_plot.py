@@ -50,6 +50,16 @@ TABLE_FORMATS = {"md": "github", "tex": "latex_booktabs"}
 # The metric that names the answer an engine computed, used to cross-check the engines.
 RESULT_METRIC = "result"
 
+# Units of the metrics whose unit is known: pycobench measures the runtime in seconds and GNU time
+# reports maxrss in kB. Whatever an engine prints itself (times, counts, ...) carries no unit.
+METRIC_UNITS = {pyco_results.RUNTIME_METRIC: "s", "maxrss": "kB"}
+
+
+def axis_label(metric):
+    """The axis label of @metric, with its unit when it is known."""
+    unit = METRIC_UNITS.get(metric)
+    return f"{metric} [{unit}]" if unit else metric
+
 
 def _import_pyplot():
     """Imports matplotlib with a non-interactive backend, which is all a report needs."""
@@ -141,8 +151,8 @@ def scatter(results, metric, baseline, engine, timeout, outdir, formats, title):
     axes.set_yscale("log")
     axes.set_xlim(floor, limit * 1.1)
     axes.set_ylim(floor, limit * 1.1)
-    axes.set_xlabel(f"{baseline} -- {metric} [s]")
-    axes.set_ylabel(f"{engine} -- {metric} [s]")
+    axes.set_xlabel(f"{baseline} -- {axis_label(metric)}")
+    axes.set_ylabel(f"{engine} -- {axis_label(metric)}")
     axes.set_title(title or f"{engine} vs {baseline}")
     axes.grid(True, which="major", linewidth=0.3, alpha=0.5)
     axes.legend(loc="lower right", fontsize="small", framealpha=0.9)
@@ -172,7 +182,7 @@ def cactus(results, metric, timeout, outdir, formats, title):
 
     axes.set_yscale("log")
     axes.set_xlabel("instances finished")
-    axes.set_ylabel(f"{metric} [s]")
+    axes.set_ylabel(axis_label(metric))
     axes.set_title(title or f"cactus plot ({metric})")
     axes.grid(True, which="major", linewidth=0.3, alpha=0.5)
     axes.legend(loc="upper left", fontsize="small", framealpha=0.9)
@@ -215,7 +225,7 @@ def box(results, metric, outdir, formats, title):
         axes.boxplot(data, positions=positions, widths=0.6, manage_ticks=False, flierprops={"markersize": 3})
     axes.set_xticks(range(1, len(labels) + 1), labels, fontsize="small")
     axes.set_xlim(0.5, len(labels) + 0.5)
-    axes.set_ylabel(metric)
+    axes.set_ylabel(axis_label(metric))
     axes.set_title(title or f"box plot ({metric})")
     axes.grid(True, axis="y", which="major", linewidth=0.3, alpha=0.5)
     figure.tight_layout()
@@ -272,7 +282,7 @@ def box_by_family(results, metric, families, outdir, formats, title):
         range(len(names)), [f"{name} ({counts[name]})" for name in names], rotation=30, ha="right", fontsize="small"
     )
     axes.set_xlim(-0.5, len(names) - 0.5)
-    axes.set_ylabel(metric)
+    axes.set_ylabel(axis_label(metric))
     axes.set_title(title or f"box plot by family ({metric})")
     axes.grid(True, axis="y", which="major", linewidth=0.3, alpha=0.5)
     axes.legend(handles=handles, loc="upper left", fontsize="small", framealpha=0.9)
