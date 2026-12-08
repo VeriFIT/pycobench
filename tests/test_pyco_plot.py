@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "src" / "pyco_plot.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import pyco_plot
 
 # Engine "b-x" has a '-' in its name, like the builds ALB compares; "loose.mata" matches no family.
 TABLE = """name;a-runtime;a-result;b-x-runtime;b-x-result
@@ -83,6 +85,13 @@ class PycoPlotTest(unittest.TestCase):
         _, process = self.plot("--family", "^[^/]+/", check=False)
         self.assertEqual(process.returncode, 2)
         self.assertIn("exactly one capture group", process.stderr)
+
+
+class AxisLabelTest(unittest.TestCase):
+    def test_units(self):
+        self.assertEqual(pyco_plot.axis_label("runtime"), "runtime [s]")
+        self.assertEqual(pyco_plot.axis_label("maxrss"), "maxrss [kB]")
+        self.assertEqual(pyco_plot.axis_label("states"), "states")
 
 
 if __name__ == "__main__":
