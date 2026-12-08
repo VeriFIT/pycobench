@@ -8,12 +8,17 @@ For one metric (wall-clock "runtime" by default) it writes, into an output direc
     compared against the baseline, with the runs that produced no measurement drawn on the border
     lines at the timeout,
   * ``cactus-<metric>.<fmt>`` -- the usual cactus plot: instances solved within a time limit,
+  * ``box-<metric>.<fmt>`` -- one box per engine over the instances it finished, with how many it
+    did not finish in the label,
   * ``summary-<metric>.{md,tex,csv}`` -- per engine, how many runs finished or failed and the
     distribution of the metric,
   * ``pairwise-<metric>.{md,tex,csv}`` -- per engine against the baseline, how often it wins and by
     how much,
-  * ``summary-by-family-<metric>.{md,tex,csv}`` -- per family of instances (given by --families)
-    and engine, how many runs finished and their PAR-2 score,
+  * ``summary-by-family-<metric>.{md,tex,csv}`` -- per family of instances (given by --families or
+    --family) and engine, how many runs finished and their PAR-2 score,
+  * ``summary-<metric>-by-family.{md,tex,csv}`` -- per family and engine, how the runs ended and
+    the median, geometric mean and total of the metric over the finished ones,
+  * ``box-<metric>-by-family.<fmt>`` -- the box plot grouped by family, one box per engine,
   * ``answers.{md,csv}`` -- per engine, how many finished runs gave each answer (when the engines
     report a "result" metric),
   * ``disagreements.csv`` -- the instances on which the engines reported different answers (when
@@ -28,6 +33,7 @@ particular benchmark, tool or operation.
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -181,6 +187,106 @@ def cactus(results, metric, timeout, outdir, formats, title):
     return written
 
 
+def _box_scale(axes, values):
+    """Log scale like the other plots, with measurements of 0 lifted to the floor to stay visible."""
+    finite = values[numpy.isfinite(values)]
+    if not (finite > 0).any():
+        return values
+    axes.set_yscale("log")
+    return numpy.maximum(values, _floor(finite))
+
+
+def box(results, metric, outdir, formats, title):
+    """Writes the box plot: per engine, the distribution of the metric over the instances it finished."""
+    pyplot = _import_pyplot()
+
+    figure, axes = pyplot.subplots(figsize=(max(4.0, 1.3 * len(results.engines) + 1.5), 4.2))
+    values = results.numeric(metric)
+    scaled = pandas.DataFrame(_box_scale(axes, values.to_numpy()), index=values.index, columns=values.columns)
+    data, positions, labels = [], [], []
+    for position, engine in enumerate(results.engines, start=1):
+        finished = scaled.loc[results.status[engine] == "", engine].dropna()
+        unfinished = int((results.status[engine] != "").sum())
+        if len(finished):
+            data.append(finished.to_numpy())
+            positions.append(position)
+        labels.append(f"{engine}\n{len(finished)} finished\n{unfinished} unfinished")
+    if data:
+        axes.boxplot(data, positions=positions, widths=0.6, manage_ticks=False, flierprops={"markersize": 3})
+    axes.set_xticks(range(1, len(labels) + 1), labels, fontsize="small")
+    axes.set_xlim(0.5, len(labels) + 0.5)
+    axes.set_ylabel(metric)
+    axes.set_title(title or f"box plot ({metric})")
+    axes.grid(True, axis="y", which="major", linewidth=0.3, alpha=0.5)
+    figure.tight_layout()
+
+    written = []
+    for fmt in formats:
+        path = outdir / f"box-{metric}.{fmt}"
+        figure.savefig(path, dpi=200)
+        written.append(path)
+    pyplot.close(figure)
+    return written
+
+
+def box_by_family(results, metric, families, outdir, formats, title):
+    """Writes the box plot grouped by family: per family, one box per engine over the instances it finished."""
+    pyplot = _import_pyplot()
+    from matplotlib.patches import Patch
+
+    family = families.reindex(results.instances).fillna("?").to_numpy()
+    names = list(dict.fromkeys(family))
+    engines = results.engines
+    width = 0.8 / len(engines)
+    figure, axes = pyplot.subplots(figsize=(max(5.0, len(names) * (0.5 * len(engines) + 0.5) + 2.0), 4.6))
+    values = results.numeric(metric)
+    scaled = pandas.DataFrame(_box_scale(axes, values.to_numpy()), index=values.index, columns=values.columns)
+    colors = pyplot.rcParams["axes.prop_cycle"].by_key()["color"]
+    handles = []
+    for index, engine in enumerate(engines):
+        color = colors[index % len(colors)]
+        finished = (results.status[engine] == "").to_numpy()
+        data, positions = [], []
+        for position, name in enumerate(names):
+            measured = scaled.loc[finished & (family == name), engine].dropna()
+            if len(measured):
+                data.append(measured.to_numpy())
+                positions.append(position + (index - (len(engines) - 1) / 2) * width)
+        if data:
+            boxes = axes.boxplot(
+                data,
+                positions=positions,
+                widths=width * 0.85,
+                manage_ticks=False,
+                patch_artist=True,
+                flierprops={"markersize": 3, "markeredgecolor": color},
+                medianprops={"color": "black"},
+            )
+            for patch in boxes["boxes"]:
+                patch.set_facecolor(color)
+                patch.set_alpha(0.7)
+        unfinished = int((~finished).sum())
+        handles.append(Patch(facecolor=color, alpha=0.7, label=f"{engine} ({unfinished} unfinished)"))
+    counts = {name: int((family == name).sum()) for name in names}
+    axes.set_xticks(
+        range(len(names)), [f"{name} ({counts[name]})" for name in names], rotation=30, ha="right", fontsize="small"
+    )
+    axes.set_xlim(-0.5, len(names) - 0.5)
+    axes.set_ylabel(metric)
+    axes.set_title(title or f"box plot by family ({metric})")
+    axes.grid(True, axis="y", which="major", linewidth=0.3, alpha=0.5)
+    axes.legend(handles=handles, loc="upper left", fontsize="small", framealpha=0.9)
+    figure.tight_layout()
+
+    written = []
+    for fmt in formats:
+        path = outdir / f"box-{metric}-by-family.{fmt}"
+        figure.savefig(path, dpi=200)
+        written.append(path)
+    pyplot.close(figure)
+    return written
+
+
 def summary_table(results, metric, timeout):
     """Per engine: how the runs ended and how the metric is distributed over the finished ones."""
     values = results.numeric(metric)
@@ -224,6 +330,47 @@ def family_table(results, metric, timeout, families):
                 row[f"{engine} PAR2"] = penalised.loc[members, engine].mean()
         rows.append(row)
     return pandas.DataFrame(rows)
+
+
+def family_summary_table(results, metric, families):
+    """Per family of instances and engine: how the runs ended and how the metric is distributed."""
+    values = results.numeric(metric)
+    family = families.reindex(results.instances).fillna("?").to_numpy()
+    rows = []
+    for name in dict.fromkeys(family):
+        members = family == name
+        for engine in results.engines:
+            status = results.status.loc[members, engine]
+            finished = values.loc[members, engine][status == ""].dropna()
+            # A 0 (below the clock's resolution) would pull the geometric mean down to 0.
+            positive = finished[finished > 0]
+            row = {
+                "family": name,
+                "engine": engine,
+                "instances": int(members.sum()),
+                "finished": int((status == "").sum()),
+            }
+            row.update({STATUS_CELLS[cell]: int((status == cell).sum()) for cell in STATUS_CELLS})
+            row.update(
+                {
+                    "median": finished.median(),
+                    "geomean": float(numpy.exp(numpy.log(positive).mean())) if len(positive) else numpy.nan,
+                    "total": finished.sum(),
+                }
+            )
+            rows.append(row)
+    table = pandas.DataFrame(rows)
+    return table.drop(columns=[name for name in STATUS_CELLS.values() if (table[name] == 0).all()])
+
+
+def families_from_regex(instances, pattern):
+    """The family of every instance: what @pattern's group captures in its name, '?' where it does not match."""
+
+    def family(name):
+        match = pattern.search(name)
+        return match.group(1) if match and match.group(1) is not None else "?"
+
+    return pandas.Series({name: family(name) for name in instances.unique()}, dtype=str)
 
 
 def answers_table(results):
@@ -346,10 +493,19 @@ def parse_args():
         help="comma-separated answers (of the 'result' metric) a finished run must give to count as "
         "solved, e.g. 'sat,unsat' (default: every finished run counts)",
     )
-    parser.add_argument(
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument(
         "--families",
         default=None,
-        help="';'-delimited .csv with a 'name' and a 'family' column; adds a per-family summary",
+        help="';'-delimited .csv with a 'name' and a 'family' column; adds the per-family tables and box plot",
+    )
+    sources.add_argument(
+        "--family",
+        default=None,
+        metavar="REGEX",
+        help="regular expression with one capture group, searched for in the instance name (the 'name' "
+        "column); what it captures is the instance's family ('?' where it does not match); adds the "
+        "per-family tables and box plot",
     )
     parser.add_argument("--title", default=None, help="title of the figures")
     parser.add_argument("--no-plots", action="store_true", help="only write the tables")
@@ -378,6 +534,14 @@ def main():
         if not {"name", "family"} <= set(frame.columns):
             parser.error(f"{args.families} needs a 'name' and a 'family' column")
         families = frame.drop_duplicates("name").set_index("name")["family"]
+    elif args.family is not None:
+        try:
+            pattern = re.compile(args.family)
+        except re.error as ex:
+            parser.error(f"--family: {ex}")
+        if pattern.groups != 1:
+            parser.error(f"--family needs exactly one capture group, '{args.family}' has {pattern.groups}")
+        families = families_from_regex(results.instances, pattern)
 
     metrics = args.metric or [pyco_results.RUNTIME_METRIC]
     if "all" in metrics:
@@ -407,8 +571,14 @@ def main():
                     outdir,
                     f"summary-by-family-{metric}",
                 )
+                written += write_table(
+                    family_summary_table(results, metric, families), outdir, f"summary-{metric}-by-family"
+                )
         if not args.no_plots:
             written += cactus(results, metric, args.timeout, outdir, formats, args.title)
+            written += box(results, metric, outdir, formats, args.title)
+            if families is not None:
+                written += box_by_family(results, metric, families, outdir, formats, args.title)
             for engine in results.engines:
                 if engine != baseline:
                     written += scatter(results, metric, baseline, engine, args.timeout, outdir, formats, args.title)
