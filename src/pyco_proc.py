@@ -217,7 +217,9 @@ def proc_res(fd, args):
     list_ptrns = []
     for bench, bench_results in results.items():
         all_engs = True
-        ls = list(bench)
+        # The parameters share the one "name" column of the header (the CSV writer quotes the joined cell),
+        # so every metric stays under its own column however many inputs an instance has.
+        ls = [";".join(bench)]
         for eng in engines:
             out_len = len(metric_order[eng]) + 1  # +1 = time
             if eng in bench_results:

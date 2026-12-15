@@ -27,8 +27,8 @@ def read(path):
     if not rows:
         sys.exit(f"error: {path} is empty")
     header, body = rows[0], rows[1:]
-    # The header names one 'name' column, while a row spells out every
-    # parameter of the instance before the metrics.
+    # The header names one 'name' column; tables of older versions spell out
+    # every parameter of the instance in its own cell before the metrics.
     metrics = len(header) - 1
     table = {}
     for row in body:
