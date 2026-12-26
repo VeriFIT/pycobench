@@ -78,6 +78,14 @@
 
         formatter = treefmt.config.build.wrapper;
         checks.treefmt = treefmt.config.build.check self;
+        checks.tests =
+          pkgs.runCommand "pycobench-tests" { nativeBuildInputs = [ pythonEnv ] ++ runtimePrograms; }
+            ''
+              cd ${self}
+              PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR="$TMPDIR" python3 -m unittest discover \
+                --start-directory tests --top-level-directory . --verbose
+              touch "$out"
+            '';
 
         apps.default = {
           type = "app";
