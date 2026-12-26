@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: cachix/install-nix-action@v31
       - uses: actions/checkout@v6
-      - name: Check the formatting
+      - name: Check the formatting and run the tests
         run: nix flake check --print-build-logs
       - name: Build the package
         run: nix build --print-build-logs .#default

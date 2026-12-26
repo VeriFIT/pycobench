@@ -36,6 +36,12 @@
           ]
         );
 
+        # pycobench starts every benchmark through them.
+        runtimePrograms = [
+          pkgs.time
+          pkgs.util-linux
+        ];
+
         pycobench = pkgs.stdenvNoCC.mkDerivation {
           pname = "pycobench";
           version = "0.1.0";
@@ -54,7 +60,7 @@
               makeWrapper ${pythonEnv}/bin/python3 "$out/bin/$script" \
                 --add-flags "$out/share/pycobench/$script.py" \
                 --set PYTHONPATH "$out/share/pycobench" \
-                --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.util-linux ]}"
+                --suffix PATH : "${pkgs.lib.makeBinPath runtimePrograms}"
             done
 
             makeWrapper "$out/share/pycobench/process_pyco.sh" "$out/bin/process_pyco" \
@@ -72,6 +78,14 @@
 
         formatter = treefmt.config.build.wrapper;
         checks.treefmt = treefmt.config.build.check self;
+        checks.tests =
+          pkgs.runCommand "pycobench-tests" { nativeBuildInputs = [ pythonEnv ] ++ runtimePrograms; }
+            ''
+              cd ${self}
+              PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR="$TMPDIR" python3 -m unittest discover \
+                --start-directory tests --top-level-directory . --verbose
+              touch "$out"
+            '';
 
         apps.default = {
           type = "app";
