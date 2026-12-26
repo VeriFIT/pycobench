@@ -743,36 +743,43 @@ def run_main(args):
 
     # start the workers
     threads = []
-    for i in range(num_worker_threads):
-        t = threading.Thread(target=worker, args=(get_cpu_affiliation(i),))
-        t.start()
-        threads.append(t)
+    try:
+        for i in range(num_worker_threads):
+            t = threading.Thread(target=worker, args=(get_cpu_affiliation(i),))
+            t.start()
+            threads.append(t)
 
-    # queue the tasks
-    for task in list_of_tasks:
-        g_task_queue.put(task)
+        # queue the tasks
+        for task in list_of_tasks:
+            g_task_queue.put(task)
 
-    # send the END OF TASKS message
-    for t in threads:
-        g_task_queue.put(None)
+        # send the END OF TASKS message
+        for t in threads:
+            g_task_queue.put(None)
 
-    with open(g_tasks, "a") as task_file:
-        writer = create_writer(task_file)
+        with open(g_tasks, "a") as task_file:
+            writer = create_writer(task_file)
 
-        # processing the results
-        finished_workers = 0
-        while finished_workers < len(threads):
-            result = g_result_queue.get()
-            if result is None:
-                print("worker terminated")
-                finished_workers += 1
-                continue
-            else:
-                process_result(writer, task_file, result)
+            # processing the results
+            finished_workers = 0
+            while finished_workers < len(threads):
+                result = g_result_queue.get()
+                if result is None:
+                    print("worker terminated")
+                    finished_workers += 1
+                    continue
+                else:
+                    process_result(writer, task_file, result)
 
-    # a barrier
-    for t in threads:
-        t.join()
+        # a barrier
+        for t in threads:
+            t.join()
+    except BaseException:
+        # Python waits for the workers at exit, and they would run all queued tasks first.
+        g_abort.set()
+        for _ in threads:
+            g_task_queue.put(None)  # wakes a worker that waits for a task
+        raise
 
     if g_abort.is_set():
         sys.exit("error: a worker failed (see the traceback above); the unfinished tasks can be resumed with -f")
